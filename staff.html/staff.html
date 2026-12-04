@@ -1,0 +1,164 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Staff Management | Bristal Enterprise</title>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="config.js"></script>
+<style>
+*{box-sizing:border-box}
+body{font-family:Arial,sans-serif;background:#f5f0e8;margin:0;color:#333}
+header{background:#3b3028;color:white;padding:20px 5%;display:flex;justify-content:space-between;align-items:center}
+header h2{color:#e2c28b}
+main{padding:30px 5%}
+h1,h2{color:#7a5c3e}
+.panel{background:white;padding:22px;border-radius:9px;margin-bottom:25px}
+table{width:100%;border-collapse:collapse;min-width:550px}
+th,td{text-align:left;padding:13px;border-bottom:1px solid #eee}
+th{color:#7a5c3e}
+.table-wrap{overflow-x:auto}
+button{padding:10px 15px;border:0;border-radius:5px;background:#7a5c3e;color:white;cursor:pointer}
+button:hover{background:#c9a96e}
+.deactivate{background:#b02a37}
+.activate{background:#247a45}
+#message{margin-top:15px}
+</style>
+</head>
+<body>
+
+<header>
+<h2>BRISTAL ENTERPRISE</h2>
+<button onclick="location.href='owner-dashboard.html'">Back to Dashboard</button>
+</header>
+
+<main>
+<h1>Staff Management</h1>
+<p>View and manage your business staff accounts.</p>
+
+<div class="panel">
+<h2>Staff Members</h2>
+
+<div class="table-wrap">
+<table>
+<thead>
+<tr>
+<th>Full Name</th>
+<th>Username</th>
+<th>Account Status</th>
+<th>Action</th>
+</tr>
+</thead>
+<tbody id="staffList">
+<tr><td colspan="4">Loading staff...</td></tr>
+</tbody>
+</table>
+</div>
+
+<p id="message"></p>
+</div>
+</main>
+
+<script>
+const db=window.supabase.createClient(
+    SUPABASE_URL,
+    SUPABASE_PUBLISHABLE_KEY
+);
+
+async function checkOwner(){
+    const {data:{user},error}=await db.auth.getUser();
+
+    if(error || !user){
+        location.href="login.html";
+        return false;
+    }
+
+    const {data:profile,error:profileError}=await db
+        .from("profiles")
+        .select("role,is_active")
+        .eq("id",user.id)
+        .single();
+
+    if(profileError || !profile || profile.role!=="owner" || !profile.is_active){
+        await db.auth.signOut();
+        location.href="login.html";
+        return false;
+    }
+
+    return true;
+}
+
+async function loadStaff(){
+    const list=document.getElementById("staffList");
+
+    const {data,error}=await db
+        .from("profiles")
+        .select("id,full_name,username,is_active")
+        .eq("role","staff")
+        .order("full_name");
+
+    if(error){
+        list.innerHTML="<tr><td colspan='4'>Error: "+
+            error.message+"</td></tr>";
+        return;
+    }
+
+    if(!data.length){
+        list.innerHTML="<tr><td colspan='4'>No staff accounts found yet.</td></tr>";
+        return;
+    }
+
+    list.innerHTML="";
+
+    data.forEach(staff=>{
+        const tr=document.createElement("tr");
+
+        const name=document.createElement("td");
+        name.textContent=staff.full_name;
+
+        const username=document.createElement("td");
+        username.textContent=staff.username;
+
+        const status=document.createElement("td");
+        status.textContent=staff.is_active?"Active":"Inactive";
+
+        const action=document.createElement("td");
+        const button=document.createElement("button");
+
+        button.textContent=staff.is_active?"Deactivate":"Activate";
+        button.className=staff.is_active?"deactivate":"activate";
+        button.addEventListener("click",()=>changeStatus(staff.id,!staff.is_active));
+
+        action.appendChild(button);
+        tr.append(name,username,status,action);
+        list.appendChild(tr);
+    });
+}
+
+async function changeStatus(id,newStatus){
+    if(!confirm("Are you sure you want to change this staff account status?"))return;
+
+    const {error}=await db
+        .from("profiles")
+        .update({is_active:newStatus})
+        .eq("id",id);
+
+    if(error){
+        document.getElementById("message").textContent=
+            "Error: "+error.message;
+        return;
+    }
+
+    document.getElementById("message").textContent=
+        "Staff account status updated.";
+    await loadStaff();
+}
+
+(async()=>{
+    if(await checkOwner())await loadStaff();
+})();
+</script>
+
+</body>
+</html>
