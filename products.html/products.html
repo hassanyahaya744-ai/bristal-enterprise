@@ -1,0 +1,195 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Product Management | Bristal Enterprise</title>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="config.js"></script>
+<style>
+*{box-sizing:border-box}
+body{font-family:Arial,sans-serif;background:#f5f0e8;margin:0;color:#333}
+header{background:#3b3028;color:white;padding:20px 5%;display:flex;justify-content:space-between;align-items:center}
+header h2{color:#e2c28b}
+main{padding:30px 5%}
+h1,h2{color:#7a5c3e}
+.panel{background:white;padding:22px;border-radius:9px;margin-bottom:25px}
+input,select{width:100%;padding:12px;margin:8px 0 15px;border:1px solid #ddd;border-radius:5px}
+button{padding:12px 18px;background:#7a5c3e;color:white;border:0;border-radius:5px;cursor:pointer}
+button:hover{background:#c9a96e}
+table{width:100%;border-collapse:collapse;min-width:650px}
+th,td{text-align:left;padding:12px;border-bottom:1px solid #eee}
+th{color:#7a5c3e}
+.table-wrap{overflow-x:auto}
+#message{margin:12px 0;color:#7a5c3e}
+.danger{background:#b02a37}
+</style>
+</head>
+<body>
+<header>
+<h2>BRISTAL ENTERPRISE</h2>
+<button onclick="location.href='owner-dashboard.html'">Back to Dashboard</button>
+</header>
+
+<main>
+<h1>Product Management</h1>
+
+<div class="panel">
+<h2>Add New Product</h2>
+<form id="productForm">
+<label>Product Name</label>
+<input id="productName" required placeholder="Example: Premium Ceramic Tiles">
+
+<label>Category ID</label>
+<input id="categoryId" type="number" required placeholder="Enter an existing category ID">
+
+<label>Price (GHS)</label>
+<input id="price" type="number" min="0" step="0.01" required>
+
+<label>Stock Quantity</label>
+<input id="stock" type="number" min="0" step="1" required>
+
+<button type="submit">Add Product</button>
+</form>
+<p id="message"></p>
+</div>
+
+<div class="panel">
+<h2>Available Products</h2>
+<div class="table-wrap">
+<table>
+<thead>
+<tr>
+<th>Product</th>
+<th>Price (GHS)</th>
+<th>Stock</th>
+<th>Action</th>
+</tr>
+</thead>
+<tbody id="productList">
+<tr><td colspan="4">Loading products...</td></tr>
+</tbody>
+</table>
+</div>
+</div>
+</main>
+
+<script>
+const db = window.supabase.createClient(SUPABASE_URL,SUPABASE_PUBLISHABLE_KEY);
+let currentUser = null;
+
+async function checkOwner(){
+    const {data:{user},error} = await db.auth.getUser();
+
+    if(error || !user){
+        location.href="login.html";
+        return false;
+    }
+
+    const {data:profile,error:profileError} = await db
+        .from("profiles")
+        .select("role,is_active")
+        .eq("id",user.id)
+        .single();
+
+    if(profileError || !profile || profile.role!=="owner" || !profile.is_active){
+        await db.auth.signOut();
+        location.href="login.html";
+        return false;
+    }
+
+    currentUser=user;
+    return true;
+}
+
+async function loadProducts(){
+    const {data,error}=await db
+        .from("products")
+        .select("*")
+        .order("created_at",{ascending:false});
+
+    const list=document.getElementById("productList");
+
+    if(error){
+        list.innerHTML="<tr><td colspan='4'>Could not load products.</td></tr>";
+        return;
+    }
+
+    if(!data.length){
+        list.innerHTML="<tr><td colspan='4'>No products added yet.</td></tr>";
+        return;
+    }
+
+    list.innerHTML="";
+
+    data.forEach(product=>{
+        const tr=document.createElement("tr");
+
+        const name=document.createElement("td");
+        name.textContent=product.name;
+
+        const price=document.createElement("td");
+        price.textContent=Number(product.price).toFixed(2);
+
+        const stock=document.createElement("td");
+        stock.textContent=product.stock_quantity;
+
+        const action=document.createElement("td");
+        const button=document.createElement("button");
+        button.textContent="Delete";
+        button.className="danger";
+        button.addEventListener("click",()=>deleteProduct(product.id));
+
+        action.appendChild(button);
+        tr.append(name,price,stock,action);
+        list.appendChild(tr);
+    });
+}
+
+document.getElementById("productForm").addEventListener("submit",async function(e){
+    e.preventDefault();
+
+    const message=document.getElementById("message");
+    message.textContent="Saving product...";
+
+    const product={
+        name:document.getElementById("productName").value.trim(),
+        category_id:Number(document.getElementById("categoryId").value),
+        price:Number(document.getElementById("price").value),
+        stock_quantity:Number(document.getElementById("stock").value),
+        is_active:true
+    };
+
+    const {error}=await db.from("products").insert(product);
+
+    if(error){
+        message.textContent="Error: "+error.message;
+        return;
+    }
+
+    message.textContent="Product added successfully!";
+    this.reset();
+    loadProducts();
+});
+
+async function deleteProduct(id){
+    if(!confirm("Are you sure you want to delete this product?"))return;
+
+    const {error}=await db.from("products").delete().eq("id",id);
+
+    if(error){
+        alert("Could not delete product: "+error.message);
+        return;
+    }
+
+    alert("Product deleted.");
+    loadProducts();
+}
+
+(async()=>{
+    if(await checkOwner()) await loadProducts();
+})();
+</script>
+</body>
+</html>
