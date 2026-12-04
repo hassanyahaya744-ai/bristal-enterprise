@@ -1,0 +1,179 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Sales Management | Bristal Enterprise</title>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="config.js"></script>
+<style>
+*{box-sizing:border-box}
+body{font-family:Arial,sans-serif;background:#f5f0e8;margin:0;color:#333}
+header{background:#3b3028;color:white;padding:20px 5%;display:flex;justify-content:space-between;align-items:center}
+header h2{color:#e2c28b}
+main{padding:30px 5%}
+h1,h2{color:#7a5c3e}
+.panel{background:white;padding:22px;border-radius:9px;margin-top:25px}
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:18px;margin-top:20px}
+.card{background:white;padding:20px;border-radius:9px;box-shadow:0 3px 12px #00000010}
+.card h3{color:#7a5c3e;font-size:15px}
+.card p{font-size:25px;font-weight:bold;margin-top:10px}
+.table-wrap{overflow-x:auto}
+table{width:100%;border-collapse:collapse;min-width:650px}
+th,td{text-align:left;padding:13px;border-bottom:1px solid #eee}
+th{color:#7a5c3e}
+#message{margin-top:15px;color:#7a5c3e}
+</style>
+</head>
+<body>
+
+<header>
+<h2>BRISTAL ENTERPRISE</h2>
+<button onclick="location.href='owner-dashboard.html'">Back to Dashboard</button>
+</header>
+
+<main>
+<h1>Sales Management</h1>
+<p>Monitor business sales and staff performance.</p>
+
+<div class="cards">
+<div class="card">
+<h3>Total Sales</h3>
+<p id="totalSales">—</p>
+</div>
+<div class="card">
+<h3>Completed Sales</h3>
+<p id="completedSales">—</p>
+</div>
+<div class="card">
+<h3>Total Revenue (GHS)</h3>
+<p id="revenue">—</p>
+</div>
+</div>
+
+<div class="panel">
+<h2>All Sales Records</h2>
+<div class="table-wrap">
+<table>
+<thead>
+<tr>
+<th>Sale ID</th>
+<th>Staff Member</th>
+<th>Total (GHS)</th>
+<th>Status</th>
+<th>Date</th>
+</tr>
+</thead>
+<tbody id="salesList">
+<tr><td colspan="5">Loading sales...</td></tr>
+</tbody>
+</table>
+</div>
+<p id="message">Connecting to database...</p>
+</div>
+</main>
+
+<script>
+const db=window.supabase.createClient(
+    SUPABASE_URL,
+    SUPABASE_PUBLISHABLE_KEY
+);
+
+async function checkOwner(){
+    const {data:{user},error}=await db.auth.getUser();
+
+    if(error || !user){
+        location.href="login.html";
+        return false;
+    }
+
+    const {data:profile,error:profileError}=await db
+        .from("profiles")
+        .select("role,is_active")
+        .eq("id",user.id)
+        .single();
+
+    if(profileError || !profile || profile.role!=="owner" || !profile.is_active){
+        await db.auth.signOut();
+        location.href="login.html";
+        return false;
+    }
+
+    return true;
+}
+
+async function loadSales(){
+    const {data,error}=await db
+        .from("sales")
+        .select("id,staff_id,total_amount,status,created_at")
+        .order("created_at",{ascending:false});
+
+    if(error){
+        document.getElementById("message").textContent=
+            "Could not load sales: "+error.message;
+        return;
+    }
+
+    const sales=data||[];
+    const completed=sales.filter(s=>s.status==="completed");
+    const revenue=completed.reduce((sum,s)=>sum+Number(s.total_amount||0),0);
+
+    document.getElementById("totalSales").textContent=sales.length;
+    document.getElementById("completedSales").textContent=completed.length;
+    document.getElementById("revenue").textContent=revenue.toFixed(2);
+
+    const staffIds=[...new Set(sales.map(s=>s.staff_id).filter(Boolean))];
+    let staffNames={};
+
+    if(staffIds.length){
+        const {data:staff,error:staffError}=await db
+            .from("profiles")
+            .select("id,full_name")
+            .in("id",staffIds);
+
+        if(!staffError){
+            staff?.forEach(person=>{
+                staffNames[person.id]=person.full_name;
+            });
+        }
+    }
+
+    const list=document.getElementById("salesList");
+    list.innerHTML="";
+
+    if(!sales.length){
+        list.innerHTML="<tr><td colspan='5'>No sales recorded yet.</td></tr>";
+    }else{
+        sales.forEach(sale=>{
+            const tr=document.createElement("tr");
+
+            const values=[
+                String(sale.id).slice(0,8),
+                staffNames[sale.staff_id]||"Unknown",
+                Number(sale.total_amount||0).toFixed(2),
+                sale.status,
+                new Date(sale.created_at).toLocaleString()
+            ];
+
+            values.forEach(value=>{
+                const td=document.createElement("td");
+                td.textContent=value;
+                tr.appendChild(td);
+            });
+
+            list.appendChild(tr);
+        });
+    }
+
+    document.getElementById("message").textContent=
+        "Sales records loaded successfully.";
+}
+
+(async()=>{
+    if(await checkOwner())await loadSales();
+})();
+</script>
+
+</body>
+</html>
