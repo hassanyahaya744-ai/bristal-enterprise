@@ -7,6 +7,7 @@
 <title>Product Management | Bristal Enterprise</title>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="config.js"></script>
+
 <style>
 *{box-sizing:border-box}
 body{font-family:Arial,sans-serif;background:#f5f0e8;margin:0;color:#333}
@@ -26,7 +27,9 @@ th{color:#7a5c3e}
 .danger{background:#b02a37}
 </style>
 </head>
+
 <body>
+
 <header>
 <h2>BRISTAL ENTERPRISE</h2>
 <button onclick="location.href='owner-dashboard.html'">Back to Dashboard</button>
@@ -37,47 +40,70 @@ th{color:#7a5c3e}
 
 <div class="panel">
 <h2>Add New Product</h2>
+
 <form id="productForm">
+
 <label>Product Name</label>
 <input id="productName" required placeholder="Example: Premium Ceramic Tiles">
 
-<label>Category ID</label>
-<input id="categoryId" type="number" required placeholder="Enter an existing category ID">
+<label>Product SKU (Optional)</label>
+<input id="sku" placeholder="Enter product code">
 
-<label>Price (GHS)</label>
+<label>Category</label>
+<select id="categoryId" required>
+<option value="">Loading categories...</option>
+</select>
+
+<label>Description</label>
+<input id="description" placeholder="Product description">
+
+<label>Selling Price (GHS)</label>
 <input id="price" type="number" min="0" step="0.01" required>
 
+<label>Cost Price (GHS)</label>
+<input id="costPrice" type="number" min="0" step="0.01" required>
+
 <label>Stock Quantity</label>
-<input id="stock" type="number" min="0" step="1" required>
+<input id="stock" type="number" min="0" step="0.01" required>
+
+<label>Low Stock Warning Level</label>
+<input id="lowStock" type="number" min="0" step="0.01" value="5">
 
 <button type="submit">Add Product</button>
 </form>
+
 <p id="message"></p>
 </div>
 
 <div class="panel">
 <h2>Available Products</h2>
+
 <div class="table-wrap">
 <table>
 <thead>
 <tr>
 <th>Product</th>
+<th>SKU</th>
 <th>Price (GHS)</th>
+<th>Cost (GHS)</th>
 <th>Stock</th>
 <th>Action</th>
 </tr>
 </thead>
 <tbody id="productList">
-<tr><td colspan="4">Loading products...</td></tr>
+<tr><td colspan="6">Loading products...</td></tr>
 </tbody>
 </table>
 </div>
 </div>
+
 </main>
 
 <script>
-const db = window.supabase.createClient(SUPABASE_URL,SUPABASE_PUBLISHABLE_KEY);
-let currentUser = null;
+const db = window.supabase.createClient(
+    SUPABASE_URL,
+    SUPABASE_PUBLISHABLE_KEY
+);
 
 async function checkOwner(){
     const {data:{user},error} = await db.auth.getUser();
@@ -99,8 +125,31 @@ async function checkOwner(){
         return false;
     }
 
-    currentUser=user;
     return true;
+}
+
+async function loadCategories(){
+    const select = document.getElementById("categoryId");
+
+    const {data,error} = await db
+        .from("categories")
+        .select("id,name")
+        .order("name");
+
+    if(error){
+        select.innerHTML='<option value="">Could not load categories</option>';
+        document.getElementById("message").textContent=error.message;
+        return;
+    }
+
+    select.innerHTML='<option value="">Select a category</option>';
+
+    data.forEach(category=>{
+        const option=document.createElement("option");
+        option.value=category.id;
+        option.textContent=category.name;
+        select.appendChild(option);
+    });
 }
 
 async function loadProducts(){
@@ -112,12 +161,13 @@ async function loadProducts(){
     const list=document.getElementById("productList");
 
     if(error){
-        list.innerHTML="<tr><td colspan='4'>Could not load products.</td></tr>";
+        list.innerHTML="<tr><td colspan='6'>Could not load products: "+
+        error.message+"</td></tr>";
         return;
     }
 
     if(!data.length){
-        list.innerHTML="<tr><td colspan='4'>No products added yet.</td></tr>";
+        list.innerHTML="<tr><td colspan='6'>No products added yet.</td></tr>";
         return;
     }
 
@@ -126,23 +176,27 @@ async function loadProducts(){
     data.forEach(product=>{
         const tr=document.createElement("tr");
 
-        const name=document.createElement("td");
-        name.textContent=product.name;
-
-        const price=document.createElement("td");
-        price.textContent=Number(product.price).toFixed(2);
-
-        const stock=document.createElement("td");
-        stock.textContent=product.stock_quantity;
+        [
+            product.name,
+            product.sku || "-",
+            Number(product.price).toFixed(2),
+            Number(product.cost_price).toFixed(2),
+            product.stock_quantity
+        ].forEach(value=>{
+            const td=document.createElement("td");
+            td.textContent=value;
+            tr.appendChild(td);
+        });
 
         const action=document.createElement("td");
         const button=document.createElement("button");
+
         button.textContent="Delete";
         button.className="danger";
         button.addEventListener("click",()=>deleteProduct(product.id));
 
         action.appendChild(button);
-        tr.append(name,price,stock,action);
+        tr.appendChild(action);
         list.appendChild(tr);
     });
 }
@@ -155,9 +209,13 @@ document.getElementById("productForm").addEventListener("submit",async function(
 
     const product={
         name:document.getElementById("productName").value.trim(),
-        category_id:Number(document.getElementById("categoryId").value),
+        sku:document.getElementById("sku").value.trim() || null,
+        category_id:document.getElementById("categoryId").value,
+        description:document.getElementById("description").value.trim() || null,
         price:Number(document.getElementById("price").value),
+        cost_price:Number(document.getElementById("costPrice").value),
         stock_quantity:Number(document.getElementById("stock").value),
+        low_stock_threshold:Number(document.getElementById("lowStock").value),
         is_active:true
     };
 
@@ -170,7 +228,7 @@ document.getElementById("productForm").addEventListener("submit",async function(
 
     message.textContent="Product added successfully!";
     this.reset();
-    loadProducts();
+    await loadProducts();
 });
 
 async function deleteProduct(id){
@@ -183,13 +241,17 @@ async function deleteProduct(id){
         return;
     }
 
-    alert("Product deleted.");
-    loadProducts();
+    alert("Product deleted successfully.");
+    await loadProducts();
 }
 
 (async()=>{
-    if(await checkOwner()) await loadProducts();
+    if(await checkOwner()){
+        await loadCategories();
+        await loadProducts();
+    }
 })();
 </script>
+
 </body>
 </html>
