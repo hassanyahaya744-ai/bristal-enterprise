@@ -1,0 +1,211 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Customers | Bristal Enterprise</title>
+  <link rel="stylesheet" href="style.css">
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="config.js"></script>
+  <style>
+    .customer-container { max-width: 1100px; margin: 30px auto; padding: 20px; }
+    .customer-form, .customer-list { background: white; padding: 22px; border-radius: 12px; margin-bottom: 22px; }
+    .customer-form input, .customer-form textarea {
+      width: 100%; padding: 12px; margin: 8px 0 14px;
+      border: 1px solid #ddd; border-radius: 7px; box-sizing: border-box;
+    }
+    .customer-form button {
+      background: #7A5C3E; color: white; border: 0;
+      padding: 12px 20px; border-radius: 7px; cursor: pointer;
+    }
+    .customer-item { border-bottom: 1px solid #eee; padding: 15px 0; }
+    .customer-item button {
+      background: #a33; color: white; border: 0;
+      padding: 7px 12px; border-radius: 5px; cursor: pointer;
+    }
+    #message { margin: 12px 0; }
+  </style>
+</head>
+<body>
+
+<div class="customer-container">
+  <h1>Customer Management</h1>
+  <p>Manage Bristal Enterprise customers.</p>
+
+  <p><a href="owner-dashboard.html">← Back to Dashboard</a></p>
+
+  <section class="customer-form">
+    <h2>Add New Customer</h2>
+
+    <form id="customerForm">
+      <label>Customer Name</label>
+      <input type="text" id="name" required>
+
+      <label>Phone Number</label>
+      <input type="tel" id="phone">
+
+      <label>Email Address</label>
+      <input type="email" id="email">
+
+      <label>Address</label>
+      <textarea id="address" rows="3"></textarea>
+
+      <button type="submit">Save Customer</button>
+    </form>
+
+    <p id="message"></p>
+  </section>
+
+  <section class="customer-list">
+    <h2>Customer Records</h2>
+    <input type="text" id="search" placeholder="Search customers...">
+    <div id="customers">Loading customers...</div>
+  </section>
+</div>
+
+<script>
+const supabaseClient = window.supabase.createClient(
+  SUPABASE_URL,
+  SUPABASE_PUBLISHABLE_KEY
+);
+
+const form = document.getElementById("customerForm");
+const message = document.getElementById("message");
+const customerList = document.getElementById("customers");
+
+let allCustomers = [];
+
+async function checkOwner() {
+  const { data: { user }, error } = await supabaseClient.auth.getUser();
+
+  if (error || !user) {
+    window.location.href = "login.html";
+    return null;
+  }
+
+  const { data: profile, error: profileError } = await supabaseClient
+    .from("profiles")
+    .select("role,is_active")
+    .eq("id", user.id)
+    .single();
+
+  if (profileError || !profile || profile.role !== "owner" || !profile.is_active) {
+    alert("Access denied. Owner account required.");
+    window.location.href = "login.html";
+    return null;
+  }
+
+  return user;
+}
+
+async function loadCustomers() {
+  customerList.textContent = "Loading customers...";
+
+  const { data, error } = await supabaseClient
+    .from("customers")
+    .select("id,name,phone,email,address,created_at")
+    .order("created_at", { ascending: false });
+
+  if (error) {
+    customerList.textContent = "Could not load customers: " + error.message;
+    return;
+  }
+
+  allCustomers = data || [];
+  displayCustomers(allCustomers);
+}
+
+function displayCustomers(customers) {
+  customerList.innerHTML = "";
+
+  if (customers.length === 0) {
+    customerList.textContent = "No customers found.";
+    return;
+  }
+
+  customers.forEach(customer => {
+    const item = document.createElement("div");
+    item.className = "customer-item";
+
+    const details = document.createElement("div");
+    const name = document.createElement("strong");
+    name.textContent = customer.name;
+
+    const phone = document.createElement("p");
+    phone.textContent = "Phone: " + (customer.phone || "Not provided");
+
+    const email = document.createElement("p");
+    email.textContent = "Email: " + (customer.email || "Not provided");
+
+    const address = document.createElement("p");
+    address.textContent = "Address: " + (customer.address || "Not provided");
+
+    details.append(name, phone, email, address);
+    item.appendChild(details);
+
+    customerList.appendChild(item);
+  });
+}
+
+form.addEventListener("submit", async function(event) {
+  event.preventDefault();
+
+  const { data: { user } } = await supabaseClient.auth.getUser();
+
+  if (!user) {
+    window.location.href = "login.html";
+    return;
+  }
+
+  const customer = {
+    name: document.getElementById("name").value.trim(),
+    phone: document.getElementById("phone").value.trim() || null,
+    email: document.getElementById("email").value.trim() || null,
+    address: document.getElementById("address").value.trim() || null,
+    created_by: user.id
+  };
+
+  if (!customer.name) {
+    message.textContent = "Please enter the customer's name.";
+    return;
+  }
+
+  message.textContent = "Saving customer...";
+
+  const { error } = await supabaseClient
+    .from("customers")
+    .insert(customer);
+
+  if (error) {
+    message.textContent = "Error: " + error.message;
+    return;
+  }
+
+  message.textContent = "Customer saved successfully!";
+  form.reset();
+  await loadCustomers();
+});
+
+document.getElementById("search").addEventListener("input", function() {
+  const term = this.value.toLowerCase();
+
+  const filtered = allCustomers.filter(customer =>
+    (customer.name || "").toLowerCase().includes(term) ||
+    (customer.phone || "").toLowerCase().includes(term) ||
+    (customer.email || "").toLowerCase().includes(term)
+  );
+
+  displayCustomers(filtered);
+});
+
+async function startPage() {
+  const user = await checkOwner();
+  if (user) await loadCustomers();
+}
+
+startPage();
+</script>
+
+</body>
+</html>
