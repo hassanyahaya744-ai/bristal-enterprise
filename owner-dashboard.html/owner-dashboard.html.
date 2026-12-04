@@ -1,0 +1,145 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Owner Dashboard | Bristal Enterprise</title>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="config.js"></script>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:Arial,sans-serif;background:#f5f0e8;color:#333}
+header{background:#3b3028;color:white;padding:20px 5%;display:flex;justify-content:space-between;align-items:center;gap:15px;flex-wrap:wrap}
+header h2{color:#e2c28b}
+button{border:0;border-radius:5px;padding:11px 17px;cursor:pointer;font-weight:bold}
+.logout{background:#c9a96e;color:#fff}
+main{padding:30px 5%}
+.welcome{margin-bottom:25px}
+.welcome h1{color:#7a5c3e;margin-bottom:8px}
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:18px}
+.card{background:white;padding:22px;border-radius:9px;box-shadow:0 3px 12px #00000010}
+.card h3{color:#7a5c3e;font-size:15px;margin-bottom:12px}
+.card p{font-size:25px;font-weight:bold}
+.panel{background:white;padding:22px;border-radius:9px;margin-top:25px;overflow-x:auto}
+.panel h2{color:#7a5c3e;margin-bottom:15px}
+table{width:100%;border-collapse:collapse;min-width:500px}
+th,td{text-align:left;padding:13px;border-bottom:1px solid #eee}
+th{color:#7a5c3e}
+#status{margin-top:15px;color:#777}
+@media(max-width:600px){main{padding:20px 4%}header{padding:18px 4%}}
+</style>
+</head>
+<body>
+
+<header>
+<h2>BRISTAL ENTERPRISE</h2>
+<button class="logout" id="logoutButton">Logout</button>
+</header>
+
+<main>
+<div class="welcome">
+<h1>Owner Dashboard</h1>
+<p>Welcome, <strong id="ownerName">Loading...</strong></p>
+</div>
+
+<div class="cards">
+<div class="card">
+<h3>Total Products</h3>
+<p id="totalProducts">—</p>
+</div>
+<div class="card">
+<h3>Total Categories</h3>
+<p id="totalCategories">—</p>
+</div>
+<div class="card">
+<h3>Total Sales</h3>
+<p id="totalSales">—</p>
+</div>
+<div class="card">
+<h3>Completed Sales</h3>
+<p id="completedSales">—</p>
+</div>
+</div>
+
+<div class="panel">
+<h2>Business Overview</h2>
+<p id="status">Connecting to your business database...</p>
+</div>
+
+<div class="panel">
+<h2>Management Sections</h2>
+<table>
+<tr><th>Section</th><th>Purpose</th><th>Status</th></tr>
+<tr><td>Products</td><td>Manage tile products and prices</td><td>Coming next</td></tr>
+<tr><td>Staff</td><td>Create and manage staff accounts</td><td>Coming next</td></tr>
+<tr><td>Sales</td><td>Monitor all business sales</td><td>Coming next</td></tr>
+<tr><td>Customers</td><td>Manage customer records</td><td>Coming next</td></tr>
+<tr><td>Expenses</td><td>Track business expenses</td><td>Coming next</td></tr>
+<tr><td>Reports</td><td>View revenue and profit reports</td><td>Coming next</td></tr>
+</table>
+</div>
+</main>
+
+<script>
+const db = window.supabase.createClient(
+    SUPABASE_URL,
+    SUPABASE_PUBLISHABLE_KEY
+);
+
+async function loadDashboard(){
+    const status = document.getElementById("status");
+
+    const {data:{user},error:authError} = await db.auth.getUser();
+
+    if(authError || !user){
+        window.location.href = "login.html";
+        return;
+    }
+
+    const {data:profile,error:profileError} = await db
+        .from("profiles")
+        .select("full_name,role,is_active")
+        .eq("id",user.id)
+        .single();
+
+    if(profileError || !profile || profile.role !== "owner" || !profile.is_active){
+        await db.auth.signOut();
+        window.location.href = "login.html";
+        return;
+    }
+
+    document.getElementById("ownerName").textContent = profile.full_name;
+
+    const results = await Promise.all([
+        db.from("products").select("id",{count:"exact",head:true}),
+        db.from("categories").select("id",{count:"exact",head:true}),
+        db.from("sales").select("id",{count:"exact",head:true}),
+        db.from("sales").select("id",{count:"exact",head:true}).eq("status","completed")
+    ]);
+
+    if(results.some(result => result.error)){
+        status.textContent = "Dashboard loaded, but some statistics could not be retrieved. Check database permissions.";
+        return;
+    }
+
+    document.getElementById("totalProducts").textContent = results[0].count ?? 0;
+    document.getElementById("totalCategories").textContent = results[1].count ?? 0;
+    document.getElementById("totalSales").textContent = results[2].count ?? 0;
+    document.getElementById("completedSales").textContent = results[3].count ?? 0;
+
+    status.textContent = "Your owner account is connected successfully.";
+}
+
+document.getElementById("logoutButton").addEventListener("click",async()=>{
+    await db.auth.signOut();
+    window.location.href = "login.html";
+});
+
+loadDashboard().catch(error=>{
+    document.getElementById("status").textContent = "Error loading dashboard: " + error.message;
+});
+</script>
+
+</body>
+</html>
